@@ -103,4 +103,3 @@ if __name__ == "__main__":
         result = handle(workspace, args.agent, args.event)
         if result:
             print(json.dumps(result))
-

@@ -33,6 +33,7 @@ def server(ledger, agent):
 
 def dashboard(ledger, port):
     from fastapi import FastAPI
+    from hooks import snapshots
     from fastapi.responses import FileResponse
     from starlette.middleware.trustedhost import TrustedHostMiddleware
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -40,7 +41,7 @@ def dashboard(ledger, port):
 
     @app.get("/api")
     def read(task: str | None = None):
-        return {"project": ledger.root.name, "items": ledger.read(task)}
+        return {"project": ledger.root.name, "items": ledger.read(task), "snapshot": snapshots(ledger)}
 
     @app.get("/")
     def home():
@@ -87,4 +88,3 @@ if __name__ == "__main__":
         print(json.dumps(ledger.save(opt.agent, Note.model_validate_json(sys.stdin.buffer.read()))))
     else:
         print(json.dumps(ledger.read(opt.task), indent=2, ensure_ascii=False))
-

@@ -100,6 +100,3 @@ class Ledger:
         with closing(self.connect()) as con:
             rows = con.execute(query + " ORDER BY rowid DESC LIMIT ?", [*args, limit]).fetchall()
         return [self.review(json.loads(row[0])) for row in rows]
-
-
-
