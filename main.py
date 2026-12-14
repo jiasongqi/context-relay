@@ -31,13 +31,19 @@ def server(ledger, agent):
     return api
 
 
-def dashboard(ledger, port):
+def dashboard(ledger, port, antigravity=None):
+    from activity import activity
     from fastapi import FastAPI
     from hooks import snapshots
     from fastapi.responses import FileResponse
     from starlette.middleware.trustedhost import TrustedHostMiddleware
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+
+    @app.get("/activity")
+    def live():
+        from fastapi.responses import JSONResponse
+        return JSONResponse(activity(antigravity), headers={"Cache-Control": "no-store"})
 
     @app.get("/api")
     def read(task: str | None = None):
@@ -66,6 +72,7 @@ if __name__ == "__main__":
     parser.add_argument("--repo", default=".")
     parser.add_argument("--agent", choices=AGENTS)
     parser.add_argument("--task")
+    parser.add_argument("--antigravity", type=Path, help="Show local session metadata for this workspace")
     parser.add_argument("--port", type=int, default=8741)
     opt = parser.parse_args()
     if opt.action in ("save", "mcp", "config") and not opt.agent:
@@ -75,7 +82,7 @@ if __name__ == "__main__":
         server(ledger, opt.agent).run()
     elif opt.action == "web":
         import uvicorn
-        uvicorn.run(dashboard(ledger, opt.port), host="127.0.0.1", port=opt.port)
+        uvicorn.run(dashboard(ledger, opt.port, opt.antigravity.resolve() if opt.antigravity else None), host="127.0.0.1", port=opt.port)
     elif opt.action == "config":
         entry = config(ledger.root, opt.agent)
         if opt.agent == "Codex":

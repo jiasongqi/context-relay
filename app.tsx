@@ -15,6 +15,41 @@ function Details({item:n}:{item:Item}){
     {n.files.map(f=><div key={f}><code>{n.changed.includes(f)?"Δ ":"· "}{f}</code></div>)}
   </>
 }
+type Session={title:string,steps:number,updated:string,status:string}
+type Activity={project?:string,state:string,sessions:Session[]}
+function GoogleActivity({revision}:{revision:number}){
+ const [data,set]=useState<Activity>({state:"loading",sessions:[]})
+ const [copied,copy]=useState("")
+ useEffect(()=>{
+   const controller=new AbortController()
+   fetch("/activity",{signal:controller.signal,cache:"no-store"}).then(r=>{
+     if(!r.ok)throw Error()
+     return r.json()
+   }).then(set).catch(()=>{if(!controller.signal.aborted)set({state:"unavailable",sessions:[]})})
+   return ()=>controller.abort()
+ },[revision])
+ const messages:Record<string,string>={missing:"找不到本机会话索引",disabled:"未启用 · 启动看板时添加 --antigravity 项目路径",unavailable:"暂时无法读取会话索引",ready:"暂无匹配会话",loading:"读取中…"}
+ const render=(s:Session,i:number)=>{
+   const title=s.title || "未命名会话"
+   const when=new Date(s.updated).toLocaleString()
+   const running=s.status==="RUNNING"
+   const state=running?"运行中":s.status==="IDLE"?"空闲":s.status
+   return <div className="session" key={i}>
+     <small className={running?"running":""}>{state}</small>
+     <strong>{title}</strong><time>{s.steps} 步 · {when}</time>
+     <button onClick={async()=>{
+       try{await navigator.clipboard.writeText(["Google Antigravity",data.project,title,state,when,s.steps+" 步","仅为会话索引，请重新核对实际进度。"].join(" · "));copy(s.updated)}
+       catch{copy("error")}
+     }}>{copied===s.updated?"已复制":"复制活动摘要"}</button>
+   </div>
+ }
+ return <section className="activity">
+  <div className="row"><b>Google Antigravity</b><code>{data.project}</code><time className="push">本机会话索引 · 15 秒刷新</time></div>
+  {data.sessions.length?render(data.sessions[0],0):<p>{messages[data.state]}</p>}
+  {data.sessions.length>1&&<details><summary>更多近期会话 · {data.sessions.length-1}</summary>{data.sessions.slice(1).map(render)}</details>}
+  {copied==="error"&&<p>无法访问剪贴板</p>}
+ </section>
+}
 function App(){
  const [items,set]=useState<Item[]>([]),[project,name]=useState(""),[query,search]=useState("")
  const [task,select]=useState(""),[history,show]=useState<Item[]>([]),[error,fail]=useState("")
@@ -46,7 +81,8 @@ function App(){
  return <>
  <header><b>⇄</b><strong>ContextRelay</strong><span>Switch Agents. Keep Your Context.</span>
  <code className="push">{project}</code><button onClick={()=>refresh(x=>x+1)}>刷新</button></header>
- <main><aside><div className="row">任务 <small>{visible.length}</small></div>
+ <GoogleActivity revision={revision}/>
+ <main><aside><div className="row">{project} · 任务 <small>{visible.length}</small></div>
  <button aria-pressed={review} onClick={()=>filter(!review)}>{review?"显示全部任务":"仅看需复验"} · {review?items.length:count}</button>
  <input placeholder="搜索任务或 Agent" aria-label="搜索任务或 Agent" value={query} onChange={e=>search(e.target.value)}/>
  {visible.map(i=><button key={i.task} aria-current={i===n} onClick={()=>select(i.task)}>

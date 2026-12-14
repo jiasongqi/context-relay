@@ -12,3 +12,4 @@ public/app.js
 .codex/hooks.json
 .claude/settings.local.json
 .agents/hooks.json
+dashboard.local.json

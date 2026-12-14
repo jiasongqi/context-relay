@@ -65,3 +65,9 @@ Run .venv/Scripts/python.exe hooks.py install in ContextRelay to generate local 
 On Stop, the adapter stores a checkout snapshot (branch, commit, up to 12 changed tracked paths) without reading chats, untracked files or file contents. On SessionStart it injects the last local snapshot and up to three recent task summaries, checking linked file hashes. No automatic task completion. For goals, decisions and test evidence, agents must use save_handoff. A client may pass this context to its configured model provider. Only use approved repositories.
 
 The dashboard can run independently of these hooks. To disable, remove the ContextRelay entries in .codex/hooks.json, .claude/settings.local.json and .agents/hooks.json.
+
+## Google Antigravity activity (optional)
+
+Run ./Start-Dashboard.ps1 --antigravity D:/path/to/workspace or set the antigravity path in the ignored dashboard.local.json file. The activity panel is independent of the Git ledger. It shows the five most recent matching top-level sessions among the latest 500, excluding multi-workspace entries. It refreshes every 15 seconds. Use the copy button to share a metadata summary manually.
+
+The optional adapter reads the local Antigravity SQLite index in read-only mode. It returns titles, timestamps, step counts and reported statuses to the loopback dashboard. Session titles may be private. No chat bodies, previews or automatic imports into MCP context. A reported status may lag the application. This internal index format may change. Remove the local settings file and restart without the flag to disable.
