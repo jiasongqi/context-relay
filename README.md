@@ -88,4 +88,4 @@ Review and trust project hooks in each client. Keep machine-specific configurati
     D:/path/to/context-relay/.venv/Scripts/python.exe D:/path/to/context-relay/main.py receive --repo . --agent "Claude Code"
 
 The latest delivery per target remains in local SQLite including cancelled and read records. Use on a trusted machine. Excerpts sent to an agent may reach its model provider. Local index formats and hook support vary by version.
-Direct Codex launches use --disable hooks for this process only. All optional hooks, including previously trusted ones, are inactive in that session. Normal Codex starts retain the usual hook review and pickup behavior.
+Direct Codex launches use --no-daemon --disable hooks in a separate terminal to avoid a feature mismatch with the shared background server. Sessions opened this way may not appear immediately in the desktop sidebar. All optional hooks, including previously trusted ones, are inactive in that session. Normal Codex starts retain the usual hook review and pickup behavior.

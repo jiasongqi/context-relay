@@ -37,7 +37,7 @@ def test_start_once(tmp_path,monkeypatch,agent):
         assert os.environ["TERM"] == "dumb"
         assert not kw["shell"] and kw["cwd"]==tmp_path
         if agent == "Codex":
-            assert args[1:-1] == ["--disable", "hooks"]
+            assert args[1:-1] == ["--no-daemon", "--disable", "hooks"]
         else:
             assert args[1:-1] == (["-i"] if agent == "Antigravity" else [])
         assert note["goal"] in args[-1]

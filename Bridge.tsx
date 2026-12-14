@@ -49,10 +49,10 @@ export default function Bridge({revision}:{revision:number}){
    {Object.values(queue).map(d=>d&&d.state!=="cancelled"&&<div className="session" key={d.id}>
      <small>{label(d.source)} → {label(d.target)}</small><strong>{d.goal.slice(0,70)}</strong>
      {["pending","failed","launch_error"].includes(d.state)?<>
-       {d.state==="failed"&&<span className="warn">进程异常退出 · {d.exit_code}，重试前请检查已执行的工作</span>}
+       {d.state==="failed"&&<span className="warn">{label(d.target)} 已退出（代码 {d.exit_code}），请检查终端或重试</span>}
        {d.state==="launch_error"&&<span className="warn">{d.error}</span>}
        <button className="send" disabled={busy} onClick={()=>request("/start?target="+encodeURIComponent(d.target)+"&ident="+d.id,{})}>立即用 {label(d.target)} 接手</button>
        <button disabled={busy} onClick={()=>request("/cancel?target="+encodeURIComponent(d.target)+"&ident="+d.id,{})}>取消交接</button>
-     </>:<time>{d.state==="started"?"已启动 · PID "+d.pid:d.state==="exited"?"进程已退出 · 任务结果请查看客户端":"启动钩子已读取 · 执行待确认"}</time>}</div>)}
+     </>:<time>{d.state==="started"?"已打开独立终端 · PID "+d.pid:d.state==="exited"?"进程已退出 · 任务结果请查看客户端":"启动钩子已读取 · 执行待确认"}</time>}</div>)}
  </section>
 }
