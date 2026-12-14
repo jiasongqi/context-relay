@@ -45,6 +45,7 @@ def test_start_once(tmp_path,monkeypatch,agent):
 prompt=sys.argv[1] if len(sys.argv)>1 else sys.stdin.buffer.read().decode("utf8")
 pathlib.Path("received").write_text(prompt,encoding="utf8")
 print(json.dumps(dict(type="item.completed",item=dict(type="agent_message",text="hello"))))
+print(json.dumps(dict(type="turn.completed")))
 """
         return popen([sys.executable,"-c",stub]+([args[-1]] if agent=="Antigravity" else []),**kw)
     monkeypatch.setattr(subprocess,"Popen",spawn)
@@ -64,5 +65,23 @@ print(json.dumps(dict(type="item.completed",item=dict(type="agent_message",text=
         time.sleep(.05)
     assert handoff.inbox(ledger,agent)["state"]=="exited"
     assert note["goal"] in (tmp_path/"received").read_text(encoding="utf8")
-    assert "hello" in client.get("/room").json()["deliveries"][agent]["events"][-1]["text"]
+    events=client.get("/room").json()["deliveries"][agent]["events"]
+    assert any(e["kind"]=="reply" and "hello" in e["text"] for e in events)
+    if agent=="Codex":
+        assert events[-1]["kind"]=="finalizing"
     assert not handoff.inbox(ledger,agent,take=True)
+
+def test_git_summary(tmp_path):
+    subprocess.run(["git","init",str(tmp_path)],check=True)
+    f=tmp_path/"example.txt"
+    f.write_text("example")
+    subprocess.run(["git","-C",str(tmp_path),"add","example.txt"],check=True)
+    subprocess.run(["git","-C",str(tmp_path),"-c","user.name=Test","-c","user.email=test@example.org","commit","-m","test"],check=True)
+    ledger=Ledger(tmp_path,tmp_path/"test.sqlite")
+    ledger.git("update-ref","refs/remotes/origin/demo","HEAD")
+    f.write_text("changed file")
+    from workbench import git_context
+    result=git_context(ledger,dict(progress="origin/demo",next_step="origin/unknown"))
+    assert "变更 1 项" in result
+    assert "origin/demo · "+ledger.git("rev-parse","--short","HEAD") in result
+    assert "origin/unknown · 本地无匹配" in result

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react"
 
 type Turn={kind:string,text:string,at:string}
-type Job={id:string,source:string,target:string,branch:string,goal:string,progress:string,next_step:string,state:string,error:string,events?:Turn[],model?:string}
+type Job={started?:string,id:string,source:string,target:string,branch:string,goal:string,progress:string,next_step:string,state:string,error:string,events?:Turn[],model?:string}
 type Room={project:string,models:string[],token:string,deliveries:Record<string,Job|null>}
 const labels:Record<string,string>={started:"运行中",exited:"本轮结束",failed:"运行失败",launch_error:"启动失败",stopped:"已停止",interrupted:"旧会话待核对",pending:"待启动",injected:"已领取",cancelled:"已取消"}
 const names=["Codex","Claude Code","Antigravity"]
@@ -9,23 +9,28 @@ export default function Workspace(){
  const [agent,pick]=useState(new URLSearchParams(location.search).get("agent")||"Codex")
  const [data,set]=useState<Room>(),[msg,write]=useState(""),[model,select]=useState("")
  const [err,warning]=useState(""),[busy,lock]=useState(false),[rev,refresh]=useState(0)
+ const [now,clock]=useState(Date.now()),[offline,disconnected]=useState(false)
  const history=useRef<HTMLDivElement>(null)
  const job=data?.deliveries[agent],running=job?.state==="started"
+ const last=job?.events?.at(-1)
+ const elapsed=(t?:string)=>Math.max(0,Math.floor((now-Date.parse(t||""))/1000)||0)
+ const quiet=Math.min(elapsed(last?.at),elapsed(job?.started))
+ useEffect(()=>{if(!running)return;const id=setInterval(()=>clock(Date.now()),1000);return ()=>clearInterval(id)},[running])
  useEffect(()=>{
    let live=true,t:number
    async function fetchRoom(){
     try{
-     const r=await fetch("/room",{cache:"no-store"})
+     const r=await fetch("/room",{cache:"no-store",signal:AbortSignal.timeout(8000)})
      if(!r.ok)throw Error()
      const result=await r.json()
-     if(live)set(result)
-    }catch{if(live)warning("工作台连接中断，请检查本机服务。")}
+     if(live){set(result);disconnected(false)}
+    }catch{if(live)disconnected(true)}
     finally{if(live)t=window.setTimeout(fetchRoom,running?1300:4500)}
    }
    fetchRoom()
    return ()=>{live=false;clearTimeout(t)}
  },[running,rev])
- useEffect(()=>{const el=history.current;if(el)el.scrollTop=el.scrollHeight},[agent,job?.events?.length])
+ useEffect(()=>{const el=history.current;if(el)el.scrollTop=el.scrollHeight},[agent,last?.at])
  async function send(){
    if(!data||!job||busy)return
    lock(true);warning("")
@@ -66,6 +71,7 @@ export default function Workspace(){
  <div className="conversation">
  <div className="row"><strong>{agent}</strong><code>{job?.branch}</code><small className="push">{job&&labels[job.state]}</small></div>
  <div className="stream" ref={history}>
+ {offline&&<p className="warn">连接中断，正在重试。以下为上次收到的状态。</p>}
  {err&&<p className="warn">{err}</p>}
  {!job?<><h2>暂无交接</h2><a href="/">在看板选择来源会话 →</a></>:<>
  <div className="badge">{job.source}　→　{job.target}</div>
@@ -73,10 +79,11 @@ export default function Workspace(){
  <details><summary>交接记录 · 展开查看</summary><p>{job.progress||"无进度摘录"}</p></details>
  <h3>下一步</h3><p>{job.next_step}</p>
  {job.events?.map((e,i)=><div key={i} className={"event "+e.kind}>
- {e.kind==="step"?<span>●　{e.text}</span>:<><small>{e.kind==="user"?"你":e.kind==="error"?"请求失败":agent}</small>　<time>{new Date(e.at).toLocaleTimeString()}</time><p className={e.kind==="error"?"warn":""}>{e.text}</p></>}
+ {(e.kind==="step"||e.kind==="finalizing")?<p><time>{new Date(e.at).toLocaleTimeString()}</time>　{e.text}</p>:<><small>{e.kind==="user"?"你":e.kind==="error"?"请求失败":agent}</small>　<time>{new Date(e.at).toLocaleTimeString()}</time><p className={e.kind==="error"?"warn":""}>{e.text}</p></>}
  </div>)}
  {job.error&&job.events?.at(-1)?.kind!=="error"&&<p className="warn">{job.error}</p>}
- {running&&<small>●　等待下一条事件…</small>}
+ {running&&!offline&&<div role="status"><small>本轮已用 {elapsed(job?.started)} 秒 · {quiet} 秒前收到事件</small>
+ {quiet>=30&&<p className="warn">{last?.kind==="finalizing"?"客户端尚未退出":"暂未收到新输出，客户端进程仍在运行。可继续等待或停止本轮。"}</p>}</div>}
  </>}
  </div>
  {job&&job.state!=="cancelled"&&<div className="compose">
