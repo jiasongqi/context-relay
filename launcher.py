@@ -43,6 +43,9 @@ def launch(ledger, item):
               json.dumps(data, ensure_ascii=False))
     args = [binary] + (["-i"] if agent == "Antigravity" else []) + [prompt]
     env = os.environ.copy()
+    # The new Windows console does not inherit the parent terminal capabilities.
+    if agent == "Codex" and env.get("TERM", "").strip().lower() == "dumb":
+        env.pop("TERM")
     for var in ("CODEX_THREAD_ID", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"):
         env.pop(var, None)
     env["CONTEXT_RELAY_LAUNCH"] = item["id"]

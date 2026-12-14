@@ -17,6 +17,7 @@ import handoff
 def test_start_once(tmp_path,monkeypatch,agent):
     monkeypatch.setenv("USERPROFILE",str(tmp_path))
     monkeypatch.setenv("HOME",str(tmp_path))
+    monkeypatch.setenv("TERM","dumb")
     subprocess.run(["git","init",str(tmp_path)],check=True)
     ledger=Ledger(tmp_path)
     source="Claude Code" if agent=="Codex" else "Codex"
@@ -32,6 +33,8 @@ def test_start_once(tmp_path,monkeypatch,agent):
         if args[0]=="git":
             return popen(args,**kw)
         calls.append(args)
+        assert kw["env"].get("TERM") == (None if agent == "Codex" else "dumb")
+        assert os.environ["TERM"] == "dumb"
         assert not kw["shell"] and kw["cwd"]==tmp_path
         assert args[1:-1]==(["-i"] if agent=="Antigravity" else [])
         assert note["goal"] in args[-1]
