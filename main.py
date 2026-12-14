@@ -40,6 +40,10 @@ def dashboard(ledger, port, antigravity=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
+    if antigravity:
+        from handoff import routes
+        routes(app, antigravity, AGENTS, port)
+
     @app.get("/activity")
     def live():
         from fastapi.responses import JSONResponse
@@ -68,14 +72,14 @@ def config(repo, agent):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["mcp", "web", "config", "list", "save", "history"])
+    parser.add_argument("action", choices=["mcp", "web", "config", "list", "save", "history", "receive"])
     parser.add_argument("--repo", default=".")
     parser.add_argument("--agent", choices=AGENTS)
     parser.add_argument("--task")
     parser.add_argument("--antigravity", type=Path, help="Show local session metadata for this workspace")
     parser.add_argument("--port", type=int, default=8741)
     opt = parser.parse_args()
-    if opt.action in ("save", "mcp", "config") and not opt.agent:
+    if opt.action in ("save", "mcp", "config", "receive") and not opt.agent:
         parser.error("--agent required")
     ledger = Ledger(opt.repo)
     if opt.action == "mcp":
@@ -91,6 +95,9 @@ if __name__ == "__main__":
                 print(key, "=", json.dumps(value, ensure_ascii=False))
         else:
             print(json.dumps({"mcpServers": {"context-relay": entry}}, indent=2, ensure_ascii=False))
+    elif opt.action == "receive":
+        from handoff import inbox
+        print(json.dumps(inbox(ledger, opt.agent, take=True), ensure_ascii=False, indent=2))
     elif opt.action == "save":
         print(json.dumps(ledger.save(opt.agent, Note.model_validate_json(sys.stdin.buffer.read()))))
     else:

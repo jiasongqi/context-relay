@@ -70,4 +70,21 @@ The dashboard can run independently of these hooks. To disable, remove the Conte
 
 Run ./Start-Dashboard.ps1 --antigravity D:/path/to/workspace or set the antigravity path in the ignored dashboard.local.json file. The activity panel is independent of the Git ledger. It shows the five most recent matching top-level sessions among the latest 500, excluding multi-workspace entries. It refreshes every 15 seconds. Use the copy button to share a metadata summary manually.
 
-The optional adapter reads the local Antigravity SQLite index in read-only mode. It returns titles, timestamps, step counts and reported statuses to the loopback dashboard. Session titles may be private. No chat bodies, previews or automatic imports into MCP context. A reported status may lag the application. This internal index format may change. Remove the local settings file and restart without the flag to disable.
+The optional adapter reads the local Antigravity SQLite index in read-only mode. It returns titles, timestamps, step counts and reported statuses to the loopback dashboard. Session titles may be private. The activity list is metadata only. The separate handoff panel uses local conversation excerpts. A reported status may lag the application. This internal index format may change. Remove the local settings file and restart without the flag to disable.
+
+## Cross-client handoff
+
+The optional workspace argument above also enables conversation access for that checkout. Install local receivers from the ContextRelay directory with the virtual environment active:
+
+    python -c "from hooks import install; from pathlib import Path; install(Path('D:/path/to/checkout'), receive_only=True)"
+
+Review and trust project hooks in each client. Keep machine-specific configuration out of version control.
+
+1. Select a Codex, Claude Code or Antigravity session. The panel reads visible messages from up to 4 MB at the end of local JSONL files. Claude list labels also use these excerpts.
+2. Check the goal, progress and next step. Remove sensitive details. Redaction is partial. Previous replies are labeled. The fallback next step requests verification.
+3. Confirm the target. One pending delivery per checkout and target. Cancel before pickup if needed. Open a new session in that checkout and ask it to continue. SessionStart marks the delivery read when generating context, before client acceptance.
+4. For an already open agent, ask it to run this command from the selected checkout and continue from the result. Replace the path and target as needed.
+
+    D:/path/to/context-relay/.venv/Scripts/python.exe D:/path/to/context-relay/main.py receive --repo . --agent "Claude Code"
+
+The latest delivery per target remains in local SQLite including cancelled and read records. Use on a trusted machine. Excerpts sent to an agent may reach its model provider. Local index formats and hook support vary by version.

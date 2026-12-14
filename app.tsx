@@ -1,3 +1,4 @@
+import Bridge from "./Bridge"
 import {useEffect,useState} from "react"
 import {createRoot} from "react-dom/client"
 
@@ -81,7 +82,7 @@ function App(){
  return <>
  <header><b>⇄</b><strong>ContextRelay</strong><span>Switch Agents. Keep Your Context.</span>
  <code className="push">{project}</code><button onClick={()=>refresh(x=>x+1)}>刷新</button></header>
- <GoogleActivity revision={revision}/>
+ <Bridge revision={revision}/><GoogleActivity revision={revision}/>
  <main><aside><div className="row">{project} · 任务 <small>{visible.length}</small></div>
  <button aria-pressed={review} onClick={()=>filter(!review)}>{review?"显示全部任务":"仅看需复验"} · {review?items.length:count}</button>
  <input placeholder="搜索任务或 Agent" aria-label="搜索任务或 Agent" value={query} onChange={e=>search(e.target.value)}/>
