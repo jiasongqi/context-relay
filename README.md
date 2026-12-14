@@ -4,7 +4,7 @@
 
 随时切换 Agent，工作无需重新开始。
 
-ContextRelay stores explicit task snapshots on one machine. Each agent starts its own stdio MCP process. SQLite shares the history across Git worktrees. No hosted accounts or model API keys are required.
+ContextRelay stores explicit task snapshots on one machine. Each agent starts its own stdio MCP process. SQLite shares the history across Git worktrees. Local storage and search require no model access. Execution uses each CLI's own authentication and may incur provider charges.
 
 ## Windows quick start
 
@@ -18,7 +18,7 @@ npm.cmd run build
 .venv/Scripts/python.exe main.py web
 ```
 
-Open http://127.0.0.1:8741 for the read-only dashboard. It polls every 15 seconds. Pass --repo followed by an absolute checkout path for a different project. Each process checks files against its configured checkout.
+Open http://127.0.0.1:8741 for the local dashboard. It polls every 15 seconds. Pass --repo followed by an absolute checkout path for a different project. Each process checks files against its configured checkout.
 
 ## Connect a project
 
@@ -99,3 +99,16 @@ For new turns the service captures native session identifiers from Codex, Claude
 Use 转交其他 Agent in a finished session to review the excerpt and next step, then confirm. The destination gets its own session with the same task ID. Sender session identifiers are never forwarded. Candidate lessons are keyword-selected public reply lines, not verified facts. Review before sharing. Commands show a short tool label and exit code. File events show basenames. Token fields come from the client and may overlap. Stop interrupts the client process only and does not revert edits.
 
 Claude Code must have an enabled subscription or another supported login. When a provider returns a policy error, resolve the account issue first. Never paste credentials into the task or commit them to Git.
+
+
+## 1.0 local workflow
+
+Open /center for task timelines, reviewed knowledge, and per-project execution outcomes. The workspace follows the --antigravity checkout when configured, otherwise --repo. Session imports remain disabled unless --antigravity is supplied.
+
+- Review candidate lessons before saving. The topic acts as a fact key. A different conclusion under the same normalized topic and scope suspends recall until resolved. Identical active entries are deduplicated. Expired and retired entries remain visible for reference.
+- Records are project-local by default. Explicitly shared entries can be recalled by other projects on this machine. A local topic takes precedence over its global counterpart. Retrieval uses token overlap and Chinese character pairs. Up to three references are sent with matching tasks. Native follow-ups include only changes to selected references. Retiring a fact cannot erase prior model context. Start a new session when required.
+- The search_memory MCP tool returns reviewed matches. Other clients may call it without using the web interface.
+- A completed Antigravity or Claude Code handoff can optionally forward its goal and up to 1,800 characters of the last public reply to a new read-only Codex review. This is a single follow-up, never a loop. An occupied reviewer is skipped. Failed or stopped runs do not trigger a review.
+- Rate each run in the workspace. The recommendation ranks candidates using (passes + 1) / (ratings + 2) divided by (1 + mean seconds / 3600). A match needs two overlapping terms. The panel offers a preferred alternative only above 0.5. Scores are advisory. Token totals use provider totals or input plus output when available. They are not monetary charges.
+
+The database is local plaintext. Stop the dashboard before backing it up. Older sessions have no historical rating samples. Memory expiry uses the host clock. A user with access to the local dashboard can inspect shared data. Keep it on loopback.

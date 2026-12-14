@@ -11,6 +11,20 @@ export default function Bridge({revision}:{revision:number}){
  const [project,name]=useState(""),[token,auth]=useState(""),[error,warn]=useState("")
  const [busy,lock]=useState(false),[epoch,refresh]=useState(0)
 
+ const [review,check]=useState(false)
+ const [tip,advise]=useState("")
+ useEffect(()=>{
+   let live=true
+   advise("")
+   if(!draft)return
+   const timer=setTimeout(()=>fetch("/ratings?q="+encodeURIComponent(draft.goal.slice(0,250)))
+    .then(r=>r.json()).then(rows=>{
+      if(!live)return
+      const best=rows.find((r:{agent:string,rated:number,score:number})=>r.agent!==source&&r.rated>0&&r.score>0.5)
+      if(best)advise(best.agent)
+    }).catch(()=>{}),350)
+   return ()=>{live=false;clearTimeout(timer)}
+ },[draft?.goal,source])
  const url="/bridge?source="+encodeURIComponent(source)
  useEffect(()=>{
    let live=true
@@ -28,7 +42,7 @@ export default function Bridge({revision}:{revision:number}){
      const r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json","X-Relay":token},body:JSON.stringify(body)}:{})
      const x=await r.json()
      if(!r.ok)throw Error(typeof x.detail==="string"?x.detail:"请检查交接内容")
-     if(body){if(x.state!=="cancelled"){location.href="/workspace?agent="+encodeURIComponent(x.target);return}update(q=>({...q,[x.target]:x}));edit(null);refresh(v=>v+1)}else{edit({...x.data,next_step:x.data.next_step||"先核对当前分支、已有改动和验证记录，再继续尚未完成的工作。"});auth(x.token)}
+     if(body){if(x.state!=="cancelled"){location.href="/workspace?agent="+encodeURIComponent(x.target);return}update(q=>({...q,[x.target]:x}));edit(null);refresh(v=>v+1)}else{check(false);edit({...x.data,next_step:x.data.next_step||"先核对当前分支、已有改动和验证记录，再继续尚未完成的工作。"});auth(x.token)}
    }catch(e){warn(String(e))}finally{lock(false)}
  }
  if(!project&&!error)return null
@@ -44,7 +58,9 @@ export default function Bridge({revision}:{revision:number}){
        <textarea placeholder={i===1?"未提取到公开回复。请补充进度，或由接手方重新核实。":""} rows={i===1?6:3} maxLength={[500,1800,800][i]} value={draft[field]} onChange={e=>edit({...draft,[field]:e.target.value})}/></label>)}
      <div className="row"><button onClick={()=>edit(null)}>返回</button>交给
        <select aria-label="接手方" value={target} onChange={e=>to(e.target.value)}>{agents.filter(a=>a!==source).map(a=><option key={a} value={a}>{label(a)}</option>)}</select>
-       <button className="send" disabled={busy||!draft.goal.trim()||!draft.next_step.trim()||["pending","started"].includes(queue[target]?.state??"")} onClick={()=>request("/bridge?launch=true",{...draft,target})}>交接并启动 {label(target)}</button></div>
+       {tip&&tip!==target&&<button onClick={()=>to(tip)}>按历史评价推荐 · {tip}</button>}
+       {target!=="Codex"&&<label><input type="checkbox" style={{width:"auto"}} checked={review} onChange={e=>check(e.target.checked)}/>完成后将目标与最后回复摘录发给 Codex 只读复核</label>}
+       <button className="send" disabled={busy||!draft.goal.trim()||!draft.next_step.trim()||["pending","started"].includes(queue[target]?.state??"")} onClick={()=>request("/bridge?launch=true",{...draft,target,review:review&&target!=="Codex"})}>交接并启动 {label(target)}</button></div>
    </>}
    {Object.values(queue).map(d=>d&&d.state!=="cancelled"&&<div className="session" key={d.id}>
      <a style={{color:'#b7adff'}} href={'/workspace?agent='+encodeURIComponent(d.target)}>进入会话</a><small>{label(d.source)} → {label(d.target)}</small><strong>{d.goal.slice(0,70)}</strong>

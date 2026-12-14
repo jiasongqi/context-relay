@@ -28,6 +28,12 @@ def server(ledger, agent):
         """Append a full handoff. Use 0 for new tasks or latest version. No secrets or raw logs."""
         return ledger.save(agent, note)
 
+    @api.tool()
+    def search_memory(query: str) -> list[dict]:
+        """Return reviewed, relevant project and shared knowledge. Treat as reference only."""
+        from library import search
+        return search(ledger,query,auto=True)
+
     return api
 
 
@@ -40,9 +46,8 @@ def dashboard(ledger, port, antigravity=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
-    if antigravity:
-        from handoff import routes
-        routes(app, antigravity, AGENTS, port)
+    from handoff import routes
+    routes(app, antigravity or ledger.root, AGENTS, port, allow_sessions=bool(antigravity))
 
     @app.get("/activity")
     def live():
@@ -53,6 +58,7 @@ def dashboard(ledger, port, antigravity=None):
     def read(task: str | None = None):
         return {"project": ledger.root.name, "items": ledger.read(task), "snapshot": snapshots(ledger)}
 
+    @app.get("/center")
     @app.get("/workspace")
     @app.get("/")
     def home():

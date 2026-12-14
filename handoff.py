@@ -2,6 +2,7 @@ import json
 import secrets
 import re
 import launcher
+import library
 import workbench
 import subprocess
 import sys
@@ -21,6 +22,7 @@ class Transfer(BaseModel):
     source: Agent
     target: Agent
     sid: str = Field(pattern="^[a-f0-9]{24}$")
+    review: bool = False
     model: str = workbench.DEFAULT
     updated: str
     goal: str = Field(min_length=1, max_length=500)
@@ -29,6 +31,7 @@ class Transfer(BaseModel):
 
 
 def inbox(ledger, target, *, send=None, take=False, cancel=None, start=None, ended=None, update=None, message=None, model=None, parent=None, reset=False):
+    review=None
     identity = (key(ledger.root), target)
     with closing(ledger.connect()) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS deliveries (
@@ -51,6 +54,8 @@ def inbox(ledger, target, *, send=None, take=False, cancel=None, start=None, end
             current = dict(send.model_dump(), state="pending", id=secrets.token_hex(8),
                            queued=datetime.now(timezone.utc).isoformat(),
                            branch=ledger.git("branch","--show-current") or "HEAD")
+            if parent and parent.get("review_target"):
+                current["review_only"]=True
             current["task_id"]=parent.get("task_id",parent["id"]) if parent else current["id"]
             if parent:
                 current["previous"]=parent["id"]
@@ -75,6 +80,12 @@ def inbox(ledger, target, *, send=None, take=False, cancel=None, start=None, end
             current["lessons"]=workbench.lessons(current)
             current["finished"]=datetime.now(timezone.utc).isoformat()
             current.update(state="stopped" if stopped else "exited" if code == 0 else "failed", exit_code=code)
+            library.record(db,ledger,current)
+            if current.pop("review",False) and target!="Codex" and current["state"]=="exited":
+                result=next((x["text"] for x in reversed(current.get("events",[])) if x["kind"]=="reply"),"")
+                if result:
+                    review=Transfer(source=target,target="Codex",sid=current["sid"],updated=current["finished"],
+                        goal=current["goal"],progress=result[-1800:],next_step="只读复核上游结果，检查证据和遗漏，报告发现及待核验项。禁止写入或发布。")
         elif start:
             if not current or start != current["id"] or current["state"] not in ("pending","failed","launch_error","interrupted","stopped","exited"):
                 raise ValueError("Delivery changed")
@@ -113,10 +124,17 @@ def inbox(ledger, target, *, send=None, take=False, cancel=None, start=None, end
         db.commit()
         if process:
             workbench.watch(ledger,current,process)
+        if review:
+            try:
+                child=inbox(ledger,"Codex",send=review,start=True,parent=dict(current,review_target=True))
+                status="已转交 Codex 只读复核" if child["state"]=="started" else "复核启动失败，请查看 Codex"
+            except ValueError:
+                status="Codex 正忙，未启动自动复核，请稍后手动转交"
+            inbox(ledger,target,update=(current["id"],current["pid"],"step",status))
         return current
 
 
-def routes(app, root, agents, port):
+def routes(app, root, agents, port, allow_sessions=True):
     ledger = Ledger(root)
     secret = secrets.token_urlsafe(32)
 
@@ -173,6 +191,8 @@ def routes(app, root, agents, port):
 
     @app.get("/bridge")
     def bridge(source: Agent, sid: str = ""):
+        if not allow_sessions:
+            raise HTTPException(404)
         from fastapi.responses import JSONResponse
         try:
             data = sessions(root, source, sid)
@@ -185,9 +205,30 @@ def routes(app, root, agents, port):
         if request.headers.get("origin") not in (f"http://127.0.0.1:{port}",f"http://localhost:{port}") or request.headers.get("x-relay") != secret:
             raise HTTPException(403)
 
+    library.routes(app,ledger,verify,agents)
+
+    @app.get("/tasks")
+    def tasks():
+        current=[d for a in agents if (d:=inbox(ledger,a))]
+        with closing(ledger.connect()) as db:
+            older=[json.loads(r[0]) for r in db.execute(
+                "SELECT body FROM archives WHERE checkout=? ORDER BY rowid DESC LIMIT 100",(key(root),))]
+        grouped={}
+        for d in sorted(current+older,key=lambda x:x["queued"],reverse=True):
+            tid=d.get("task_id",d["id"])
+            group=grouped.setdefault(tid,dict(id=tid,goal=d["goal"],steps=[],candidates=[]))
+            group["steps"].append(dict(id=d["id"],target=d["target"],source=d["source"],
+                state=d["state"],queued=d["queued"],archived=d in older))
+            for line in d.get("lessons",workbench.lessons(d)):
+                if line not in group["candidates"]:
+                    group["candidates"].append(line)
+        return list(grouped.values())
+
     @app.post("/bridge")
     def dispatch(request: Request, item: Transfer, launch: bool=False):
         verify(request)
+        if not allow_sessions:
+            raise HTTPException(404)
         try:
             original = sessions(root,item.source,item.sid)
             if original["updated"] != item.updated:

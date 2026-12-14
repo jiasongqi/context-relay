@@ -64,7 +64,7 @@ def test_three_clients(repo, tmp_path):
                 async with ClientSession(*streams) as session:
                     await session.initialize()
                     tools = await session.list_tools()
-                    assert {t.name for t in tools.tools} == {"list_tasks", "resume_task", "save_handoff"}
+                    assert {t.name for t in tools.tools} == {"list_tasks", "resume_task", "save_handoff", "search_memory"}
                     result = await session.call_tool("resume_task", {"task":"api"})
                     rows = result.structuredContent["result"]
                     assert len(rows) == v

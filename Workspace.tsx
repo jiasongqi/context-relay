@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react"
 
 type Turn={kind:string,text:string,at:string}
-type Job={lessons?:string[],finished?:string,queued:string,task_id?:string,usage?:Record<string,number>,native?:string,resumed?:boolean,started?:string,id:string,source:string,target:string,branch:string,goal:string,progress:string,next_step:string,state:string,error:string,events?:Turn[],model?:string}
+type Job={review_only?:boolean,lessons?:string[],finished?:string,queued:string,task_id?:string,usage?:Record<string,number>,native?:string,resumed?:boolean,started?:string,id:string,source:string,target:string,branch:string,goal:string,progress:string,next_step:string,state:string,error:string,events?:Turn[],model?:string}
 type Room={project:string,models:string[],token:string,deliveries:Record<string,Job|null>}
 const labels:Record<string,string>={started:"运行中",exited:"本轮结束",failed:"运行失败",launch_error:"启动失败",stopped:"已停止",interrupted:"旧会话待核对",pending:"待启动",injected:"已领取",cancelled:"已取消"}
 const names=["Codex","Claude Code","Antigravity"]
@@ -12,6 +12,7 @@ export default function Workspace(){
  const [now,clock]=useState(Date.now()),[offline,disconnected]=useState(false)
  const history=useRef<HTMLDivElement>(null)
  const [archive,saveArchive]=useState<Job[]>([]),[past,view]=useState<Job>()
+ const [rating,rate]=useState("")
  const [dest,forward]=useState(""),[summary,summarize]=useState(""),[next,plan]=useState("")
  const [reset,fresh]=useState(false)
  const job=past||data?.deliveries[agent],running=job?.state==="started"
@@ -29,6 +30,16 @@ export default function Workspace(){
    }catch(e){warning(String(e));lock(false)}
  }
  const duration=job?.finished&&job.started?Math.max(0,Math.round((Date.parse(job.finished)-Date.parse(job.started))/1000)):null
+ async function evaluate(passed:boolean){
+   if(!data||!job?.started)return
+   const r=await fetch("/ratings?"+new URLSearchParams({ident:job.id,started:job.started,passed:String(passed)}),{method:"POST",headers:{"X-Relay":data.token}})
+   rate(r.ok?(passed?"已标记通过":"已标记需改进"):"旧版本记录无法评价")
+ }
+ useEffect(()=>{rate("")},[job?.id,job?.started])
+ useEffect(()=>{
+   const id=new URLSearchParams(location.search).get("archive")
+   if(id)fetch("/archive?ident="+encodeURIComponent(id)).then(r=>r.json()).then(([v])=>{if(v)view(v)})
+ },[])
  const tokenInfo=Object.entries(job?.usage||{}).map(([k,v])=>(({"input_tokens":"输入","output_tokens":"输出","cached_input_tokens":"缓存"} as Record<string,string>)[k]||k)+" "+v.toLocaleString()).join(" · ")
 
  const last=job?.events?.at(-1)
@@ -82,7 +93,7 @@ export default function Workspace(){
  .compose select{background:#20222c;color:#ddd;border:1px solid #454658;padding:7px;border-radius:6px}
  @media(max-width:720px){.shell{grid-template-columns:100%;grid-template-rows:auto minmax(0,1fr)}.shell aside{display:flex;gap:5px;padding:5px}.shell aside h3,.shell aside time{display:none}.shell aside button{font-size:12px;padding:6px}.compose{margin:6px}.desk header{font-size:14px}.desk .row{gap:5px}}
  `}</style>
- <header><b>⇄</b><strong>ContextRelay</strong><span>会话工作台</span><a href="/" className="push">← 返回看板</a></header>
+ <header><b>⇄</b><strong>ContextRelay</strong><span>会话工作台</span><a href="/center" className="push">任务与记忆</a><a href="/">← 返回看板</a></header>
  <div className="shell"><aside><h3>当前项目 · {data?.project}</h3>
  {names.map(a=>{const d=data?.deliveries[a];return <button key={a} disabled={busy} aria-current={!past&&agent===a} onClick={()=>{
    view(undefined);forward("");fresh(false);pick(a);write("");select("");warning("");window.history.replaceState(null,"","?agent="+encodeURIComponent(a))
@@ -94,7 +105,7 @@ export default function Workspace(){
  }}><small>{a.target} · {new Date(a.queued).toLocaleDateString()}</small><div>{a.goal.slice(0,38)}</div></button>)}
  </aside>
  <div className="conversation">
- <div className="row"><strong>{agent}</strong><code>{job?.branch}</code><small className="push">{past?"历史记录":job&&labels[job.state]}</small></div>
+ <div className="row"><strong>{agent}{job?.review_only?" · 只读复核":""}</strong><code>{job?.branch}</code><small className="push">{past?"历史记录":job&&labels[job.state]}</small></div>
  <div className="stream" ref={history}>
  {offline&&<p className="warn">连接中断，正在重试。以下为上次收到的状态。</p>}
  {err&&<p className="warn">{err}</p>}
@@ -109,6 +120,7 @@ export default function Workspace(){
  </div>)}
  {!running&&!!job.lessons?.length&&<details><summary>经验摘录 · {job.lessons.length} 条待复核</summary>
  {job.lessons.map((x,i)=><p key={i}>{x}</p>)}</details>}
+ {!running&&job.finished&&<div className="row"><button onClick={()=>evaluate(true)}>验收通过</button><button onClick={()=>evaluate(false)}>需改进</button><small>{rating}</small></div>}
  {job.error&&job.events?.at(-1)?.kind!=="error"&&<p className="warn">{job.error}</p>}
  {running&&!offline&&<div role="status"><small>本轮已用 {elapsed(job?.started)} 秒 · {quiet} 秒前收到事件</small>
  {quiet>=30&&<p className="warn">{last?.kind==="finalizing"?"客户端尚未退出":"暂未收到新输出，客户端进程仍在运行。可继续等待或停止本轮。"}</p>}</div>}

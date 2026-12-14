@@ -1,3 +1,4 @@
+import Center from "./Center"
 import Workspace from "./Workspace"
 import Bridge from "./Bridge"
 import {useEffect,useState} from "react"
@@ -82,7 +83,7 @@ function App(){
  },[n?.task,n?.version,revision])
  return <>
  <header><b>⇄</b><strong>ContextRelay</strong><span>Switch Agents. Keep Your Context.</span>
- <a className="push" style={{color:"#b7adff"}} href="/workspace">会话工作台 ↗</a><code>{project}</code><button onClick={()=>refresh(x=>x+1)}>刷新</button></header>
+ <a className="push" style={{color:"#b7adff"}} href="/workspace">会话工作台 ↗</a><a style={{color:"#b7adff"}} href="/center">任务与记忆</a><code>{project}</code><button onClick={()=>refresh(x=>x+1)}>刷新</button></header>
  <Bridge revision={revision}/><GoogleActivity revision={revision}/>
  <main><aside><div className="row">{project} · 任务 <small>{visible.length}</small></div>
  <button aria-pressed={review} onClick={()=>filter(!review)}>{review?"显示全部任务":"仅看需复验"} · {review?items.length:count}</button>
@@ -103,4 +104,4 @@ function App(){
  </>:<><h2>{items.length?"没有匹配的任务":"等待首次交接"}</h2><p>在已连接的 Agent 中调用 save_handoff 记录目标、进度和下一步。</p></>}</article></main>
  <footer>随时切换 Agent，工作无需重新开始。<span>LOCAL / 15s</span></footer></>
 }
-createRoot(document.getElementById("root")!).render(location.pathname==="/workspace"?<Workspace/>:<App/>)
+createRoot(document.getElementById("root")!).render(location.pathname==="/center"?<Center/>:location.pathname==="/workspace"?<Workspace/>:<App/>)
