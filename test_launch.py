@@ -36,7 +36,10 @@ def test_start_once(tmp_path,monkeypatch,agent):
         assert kw["env"].get("TERM") == (None if agent == "Codex" else "dumb")
         assert os.environ["TERM"] == "dumb"
         assert not kw["shell"] and kw["cwd"]==tmp_path
-        assert args[1:-1]==(["-i"] if agent=="Antigravity" else [])
+        if agent == "Codex":
+            assert args[1:-1] == ["--disable", "hooks"]
+        else:
+            assert args[1:-1] == (["-i"] if agent == "Antigravity" else [])
         assert note["goal"] in args[-1]
         kw.pop("creationflags")
         return popen([sys.executable,"-c","import pathlib,sys; pathlib.Path('received').write_text(sys.argv[1],encoding='utf8')",args[-1]],**kw)
