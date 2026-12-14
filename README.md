@@ -82,10 +82,14 @@ Review and trust project hooks in each client. Keep machine-specific configurati
 
 1. Select a Codex, Claude Code or Antigravity session. The panel reads visible messages from up to 4 MB at the end of local JSONL files. Claude list labels also use these excerpts.
 2. Check the goal, progress and next step. Remove sensitive details. Redaction is partial. Previous replies are labeled. The fallback next step requests verification.
-3. On Windows, confirm to launch an interactive CLI in the selected checkout with the reviewed text as its initial prompt. The local command line contains the prompt. Codex and Claude Code use their native executables, Google Antigravity uses agy -i. Login, trust and normal permission prompts still apply. Existing queued handoffs have a direct start button. Process status does not certify task success.
+3. Confirm to open /workspace in the same browser. The selected CLI runs without a terminal window. Codex uses exec --json with the workspace-write sandbox, Claude Code uses print mode, and Antigravity uses agy -p. Codex and Claude receive the prompt via stdin. Antigravity receives it as a local process argument. Sign in separately before use. Interactive approvals cannot be answered in this view.
 4. API clients can still queue without launching by omitting launch=true. Only pending items can be picked up by hooks or by this command. Replace the path and target as needed.
 
     D:/path/to/context-relay/.venv/Scripts/python.exe D:/path/to/context-relay/main.py receive --repo . --agent "Claude Code"
 
 The latest delivery per target remains in local SQLite including cancelled and read records. Use on a trusted machine. Excerpts sent to an agent may reach its model provider. Local index formats and hook support vary by version.
-Direct Codex launches use --no-daemon --disable hooks in a separate terminal to avoid a feature mismatch with the shared background server. Sessions opened this way may not appear immediately in the desktop sidebar. All optional hooks, including previously trusted ones, are inactive in that session. Normal Codex starts retain the usual hook review and pickup behavior.
+Background Codex uses --no-daemon --disable hooks and defaults to gpt-6.1-terra. Other catalog entries may depend on account access. All optional hooks, including previously trusted ones, are inactive in that session. Normal Codex starts retain the usual hook review and pickup behavior.
+
+## Conversation workspace
+
+Open /workspace?agent=Codex to see the latest handoff for that target. The workspace keeps up to 80 events per delivery in the local ledger. A follow-up starts a fresh process with the handoff and up to six recent user/reply excerpts, not the full native session. New handoffs replace the previous record for that target. Codex shows public response events and coarse tool status. Other clients return text at exit. Stop interrupts the client process only, without reverting edits. Check the checkout before retrying an interrupted job. Previously opened external windows are not controlled by this service.

@@ -1,6 +1,7 @@
 import json
 import secrets
 import launcher
+import workbench
 import subprocess
 import sys
 from pathlib import Path
@@ -19,13 +20,14 @@ class Transfer(BaseModel):
     source: Agent
     target: Agent
     sid: str = Field(pattern="^[a-f0-9]{24}$")
+    model: str = workbench.DEFAULT
     updated: str
     goal: str = Field(min_length=1, max_length=500)
     progress: str = Field(max_length=1800)
     next_step: str = Field(min_length=1, max_length=800)
 
 
-def inbox(ledger, target, *, send=None, take=False, cancel=None, start=None, ended=None):
+def inbox(ledger, target, *, send=None, take=False, cancel=None, start=None, ended=None, update=None, message=None, model=None):
     identity = (key(ledger.root), target)
     with closing(ledger.connect()) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS deliveries (
@@ -33,6 +35,8 @@ def inbox(ledger, target, *, send=None, take=False, cancel=None, start=None, end
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT body FROM deliveries WHERE checkout=? AND target=?",identity).fetchone()
         current = json.loads(row[0]) if row else None
+        if current and current["state"]=="started" and current["id"] not in workbench.active and not ended and not update:
+            current.update(state="interrupted",error="旧终端或服务已断开。请确认原任务已停止，再继续。")
         pending = current and current["state"] == "pending"
         process = None
         if send:
@@ -41,34 +45,49 @@ def inbox(ledger, target, *, send=None, take=False, cancel=None, start=None, end
             current = dict(send.model_dump(), state="pending", id=secrets.token_hex(8),
                            queued=datetime.now(timezone.utc).isoformat(),
                            branch=ledger.git("branch","--show-current") or "HEAD")
+        elif update:
+            ident,pid,kind,text=update
+            if not current or current["id"]!=ident or current.get("pid")!=pid:
+                return
+            workbench.event(current,kind,text)
+            if kind=="error":
+                current["error"]=text
         elif ended:
-            ident, pid, code = ended
+            ident, pid, code, stopped = ended
             if not current or current["id"] != ident or current.get("pid") != pid:
                 return None
-            current.update(state="exited" if code == 0 else "failed", exit_code=code)
+            current.update(state="stopped" if stopped else "exited" if code == 0 else "failed", exit_code=code)
         elif start:
-            if not current or start != current["id"] or current["state"] not in ("pending","failed","launch_error"):
+            if not current or start != current["id"] or current["state"] not in ("pending","failed","launch_error","interrupted","stopped","exited"):
                 raise ValueError("Delivery changed")
         elif take:
             if not pending:
                 return None
             current.update(state="injected", delivered=datetime.now(timezone.utc).isoformat())
         elif cancel:
-            if not current or current["state"] not in ("pending","failed","launch_error") or cancel != current["id"]:
+            if not current or current["state"] not in ("pending","failed","launch_error","interrupted","stopped","exited") or cancel != current["id"]:
                 raise ValueError("Delivery changed")
             current.update(state="cancelled")
         else:
             return current
         if start:
+            if not current.get("model"):
+                current["model"]=workbench.DEFAULT
+            if model:
+                current["model"]=model
+            if message:
+                workbench.event(current,"user",message)
             try:
                 process = launcher.launch(ledger,current)
                 current.update(state="started",pid=process.pid,started=datetime.now(timezone.utc).isoformat(),error="")
-            except (OSError,RuntimeError,subprocess.SubprocessError) as exc:
+            except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as exc:
                 current.update(state="launch_error",error=str(exc)[:200])
         db.execute("INSERT OR REPLACE INTO deliveries VALUES (?,?,?)",(*identity,json.dumps(current)))
+        if process:
+            workbench.active[current["id"]]=process
         db.commit()
         if process:
-            launcher.observe(ledger,current,process)
+            workbench.watch(ledger,current,process)
         return current
 
 
@@ -82,6 +101,20 @@ def routes(app, root, agents, port):
 
     cli = quote(Path(__file__).resolve().with_name("main.py"))
     commands = {a: f"& {quote(sys.executable)} {cli} receive --repo {quote(root)} --agent {quote(a)}" for a in agents}
+
+    @app.get("/room")
+    def room():
+        from fastapi.responses import JSONResponse
+        return JSONResponse(dict(project=root.name, token=secret,models=workbench.models(),
+            deliveries={a:inbox(ledger,a) for a in agents}),headers={"Cache-Control":"no-store"})
+
+    @app.post("/stop")
+    def stop(request:Request, target:Agent, ident:str):
+        verify(request)
+        current=inbox(ledger,target)
+        if not current or ident!=current["id"] or not workbench.stop(ident):
+            raise HTTPException(409,"进程已结束")
+        return {"ok":True}
 
     @app.get("/bridge")
     def bridge(source: Agent, sid: str = ""):
@@ -113,10 +146,15 @@ def routes(app, root, agents, port):
             raise HTTPException(409,"接手方已有待接任务或会话已变化")
 
     @app.post("/start")
-    def start(request: Request, target: Agent, ident: str):
+    def start(request: Request, target: Agent, ident: str, body: dict | None=None):
+        body=body or {}
+        message=body.get("message","")
+        model=body.get("model")
+        if not isinstance(message,str) or len(message)>2400 or (model and model not in workbench.models()):
+            raise HTTPException(422,"请检查模型和消息长度")
         verify(request)
         try:
-            return inbox(ledger,target,start=ident)
+            return inbox(ledger,target,start=ident,message=message.strip(),model=model)
         except ValueError:
             raise HTTPException(409,"任务已启动或状态已变化")
 

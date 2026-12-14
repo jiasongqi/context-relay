@@ -53,6 +53,7 @@ def dashboard(ledger, port, antigravity=None):
     def read(task: str | None = None):
         return {"project": ledger.root.name, "items": ledger.read(task), "snapshot": snapshots(ledger)}
 
+    @app.get("/workspace")
     @app.get("/")
     def home():
         return FileResponse(ROOT / "index.html", headers={"Content-Security-Policy":

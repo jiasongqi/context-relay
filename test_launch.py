@@ -36,13 +36,17 @@ def test_start_once(tmp_path,monkeypatch,agent):
         assert kw["env"].get("TERM") == (None if agent == "Codex" else "dumb")
         assert os.environ["TERM"] == "dumb"
         assert not kw["shell"] and kw["cwd"]==tmp_path
+        assert kw["creationflags"] == subprocess.CREATE_NO_WINDOW
         if agent == "Codex":
-            assert args[1:-1] == ["--no-daemon", "--disable", "hooks"]
+            assert "exec" in args and "--json" in args and "gpt-6.1-terra" in args
         else:
-            assert args[1:-1] == (["-i"] if agent == "Antigravity" else [])
-        assert note["goal"] in args[-1]
-        kw.pop("creationflags")
-        return popen([sys.executable,"-c","import pathlib,sys; pathlib.Path('received').write_text(sys.argv[1],encoding='utf8')",args[-1]],**kw)
+            assert "-p" in args
+        stub = """import pathlib,sys,json
+prompt=sys.argv[1] if len(sys.argv)>1 else sys.stdin.buffer.read().decode("utf8")
+pathlib.Path("received").write_text(prompt,encoding="utf8")
+print(json.dumps(dict(type="item.completed",item=dict(type="agent_message",text="hello"))))
+"""
+        return popen([sys.executable,"-c",stub]+([args[-1]] if agent=="Antigravity" else []),**kw)
     monkeypatch.setattr(subprocess,"Popen",spawn)
     monkeypatch.setattr(launcher,"executable",lambda _:None)
     auto=agent!="Codex"
@@ -60,4 +64,5 @@ def test_start_once(tmp_path,monkeypatch,agent):
         time.sleep(.05)
     assert handoff.inbox(ledger,agent)["state"]=="exited"
     assert note["goal"] in (tmp_path/"received").read_text(encoding="utf8")
+    assert "hello" in client.get("/room").json()["deliveries"][agent]["events"][-1]["text"]
     assert not handoff.inbox(ledger,agent,take=True)
