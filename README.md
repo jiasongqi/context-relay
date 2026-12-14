@@ -82,8 +82,8 @@ Review and trust project hooks in each client. Keep machine-specific configurati
 
 1. Select a Codex, Claude Code or Antigravity session. The panel reads visible messages from up to 4 MB at the end of local JSONL files. Claude list labels also use these excerpts.
 2. Check the goal, progress and next step. Remove sensitive details. Redaction is partial. Previous replies are labeled. The fallback next step requests verification.
-3. Confirm the target. One pending delivery per checkout and target. Cancel before pickup if needed. Open a new session in that checkout and ask it to continue. SessionStart marks the delivery read when generating context, before client acceptance.
-4. For an already open agent, ask it to run this command from the selected checkout and continue from the result. Replace the path and target as needed.
+3. On Windows, confirm to launch an interactive CLI in the selected checkout with the reviewed text as its initial prompt. The local command line contains the prompt. Codex and Claude Code use their native executables, Google Antigravity uses agy -i. Login, trust and normal permission prompts still apply. Existing queued handoffs have a direct start button. Process status does not certify task success.
+4. API clients can still queue without launching by omitting launch=true. Only pending items can be picked up by hooks or by this command. Replace the path and target as needed.
 
     D:/path/to/context-relay/.venv/Scripts/python.exe D:/path/to/context-relay/main.py receive --repo . --agent "Claude Code"
 

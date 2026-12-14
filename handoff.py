@@ -1,5 +1,7 @@
 import json
 import secrets
+import launcher
+import subprocess
 import sys
 from pathlib import Path
 from contextlib import closing
@@ -23,7 +25,7 @@ class Transfer(BaseModel):
     next_step: str = Field(min_length=1, max_length=800)
 
 
-def inbox(ledger, target, *, send=None, take=False, cancel=None):
+def inbox(ledger, target, *, send=None, take=False, cancel=None, start=None, ended=None):
     identity = (key(ledger.root), target)
     with closing(ledger.connect()) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS deliveries (
@@ -32,24 +34,41 @@ def inbox(ledger, target, *, send=None, take=False, cancel=None):
         row = db.execute("SELECT body FROM deliveries WHERE checkout=? AND target=?",identity).fetchone()
         current = json.loads(row[0]) if row else None
         pending = current and current["state"] == "pending"
+        process = None
         if send:
-            if pending or send.target != target or send.source == target:
+            if pending or (current and current["state"]=="started") or send.target != target or send.source == target:
                 raise ValueError("Invalid or occupied destination")
             current = dict(send.model_dump(), state="pending", id=secrets.token_hex(8),
                            queued=datetime.now(timezone.utc).isoformat(),
                            branch=ledger.git("branch","--show-current") or "HEAD")
+        elif ended:
+            ident, pid, code = ended
+            if not current or current["id"] != ident or current.get("pid") != pid:
+                return None
+            current.update(state="exited" if code == 0 else "failed", exit_code=code)
+        elif start:
+            if not current or start != current["id"] or current["state"] not in ("pending","failed","launch_error"):
+                raise ValueError("Delivery changed")
         elif take:
             if not pending:
                 return None
             current.update(state="injected", delivered=datetime.now(timezone.utc).isoformat())
         elif cancel:
-            if not pending or cancel != current["id"]:
+            if not current or current["state"] not in ("pending","failed","launch_error") or cancel != current["id"]:
                 raise ValueError("Delivery changed")
             current.update(state="cancelled")
         else:
             return current
+        if start:
+            try:
+                process = launcher.launch(ledger,current)
+                current.update(state="started",pid=process.pid,started=datetime.now(timezone.utc).isoformat(),error="")
+            except (OSError,RuntimeError,subprocess.SubprocessError) as exc:
+                current.update(state="launch_error",error=str(exc)[:200])
         db.execute("INSERT OR REPLACE INTO deliveries VALUES (?,?,?)",(*identity,json.dumps(current)))
         db.commit()
+        if process:
+            launcher.observe(ledger,current,process)
         return current
 
 
@@ -79,7 +98,7 @@ def routes(app, root, agents, port):
             raise HTTPException(403)
 
     @app.post("/bridge")
-    def dispatch(request: Request, item: Transfer):
+    def dispatch(request: Request, item: Transfer, launch: bool=False):
         verify(request)
         try:
             original = sessions(root,item.source,item.sid)
@@ -89,9 +108,17 @@ def routes(app, root, agents, port):
                 setattr(item,field,clean(getattr(item,field)))
             if not item.goal or not item.next_step:
                 raise HTTPException(422,"请填写目标和下一步")
-            return inbox(ledger,item.target,send=item)
+            return inbox(ledger,item.target,send=item,start=launch)
         except ValueError:
             raise HTTPException(409,"接手方已有待接任务或会话已变化")
+
+    @app.post("/start")
+    def start(request: Request, target: Agent, ident: str):
+        verify(request)
+        try:
+            return inbox(ledger,target,start=ident)
+        except ValueError:
+            raise HTTPException(409,"任务已启动或状态已变化")
 
     @app.post("/cancel")
     def cancel(request: Request, target: Agent, ident: str):

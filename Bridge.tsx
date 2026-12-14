@@ -3,14 +3,14 @@ const agents=["Antigravity","Codex","Claude Code"]
 const label=(a:string)=>a==="Antigravity"?"Google Antigravity":a
 type Row={sid:string,title:string,updated:string}
 type Draft={sid:string,updated:string,source:string,goal:string,progress:string,next_step:string}
-type Delivery=Draft & {target:string,id:string,state:string}
+type Delivery=Draft & {target:string,id:string,state:string,error?:string,pid?:number,exit_code?:number}
 export default function Bridge({revision}:{revision:number}){
  const [source,choose]=useState(agents[0]),[target,to]=useState(agents[1])
  const [items,list]=useState<Row[]>([]),[draft,edit]=useState<Draft|null>(null)
  const [queue,update]=useState<Record<string,Delivery|null>>({})
  const [project,name]=useState(""),[token,auth]=useState(""),[error,warn]=useState("")
  const [busy,lock]=useState(false),[epoch,refresh]=useState(0)
- const [commands,setCommands]=useState<Record<string,string>>({}),[copied,mark]=useState("")
+
  const url="/bridge?source="+encodeURIComponent(source)
  useEffect(()=>{
    let live=true
@@ -18,7 +18,7 @@ export default function Bridge({revision}:{revision:number}){
      if(!live||r.status===404)return
      if(!r.ok)throw Error()
      const x=await r.json()
-     if(live){setCommands(x.commands);name(x.project);list(x.data);auth(x.token);update(x.deliveries)}
+     if(live){name(x.project);list(x.data);auth(x.token);update(x.deliveries)}
    }).catch(()=>live&&warn("会话读取失败"))
    return ()=>{live=false}
  },[source,revision,epoch])
@@ -28,26 +28,31 @@ export default function Bridge({revision}:{revision:number}){
      const r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json","X-Relay":token},body:JSON.stringify(body)}:{})
      const x=await r.json()
      if(!r.ok)throw Error(typeof x.detail==="string"?x.detail:"请检查交接内容")
-     if(body){edit(null);refresh(v=>v+1)}else{edit({...x.data,next_step:x.data.next_step||"先核对当前分支、已有改动和验证记录，再继续尚未完成的工作。"});auth(x.token)}
+     if(body){update(q=>({...q,[x.target]:x}));edit(null);refresh(v=>v+1)}else{edit({...x.data,next_step:x.data.next_step||"先核对当前分支、已有改动和验证记录，再继续尚未完成的工作。"});auth(x.token)}
    }catch(e){warn(String(e))}finally{lock(false)}
  }
  if(!project&&!error)return null
  return <section className="activity bridge">
-   <div className="row"><b>跨 Agent 接手</b><code>{project}</code><time className="push">本机交接 · 仅指定客户端的新会话领取</time></div>
+   <div className="row"><b>跨 Agent 接手</b><code>{project}</code><time className="push">本机交接 · 确认后打开目标终端</time></div>
    <div className="row">{agents.map(a=><button disabled={busy} key={a} aria-current={source===a} onClick={()=>{if(a===source)return;choose(a);edit(null);list([]);warn("");to(agents.find(v=>v!==a)!)}}>{label(a)}</button>)}</div>
    {error&&<p role="alert">{error}</p>}
    {!draft?(items.length?items.map(i=><div key={i.sid} className="session">
      <strong>{i.title}</strong><time>{new Date(i.updated).toLocaleString()}</time>
      <button disabled={busy} onClick={()=>request(url+"&sid="+i.sid)}>预览交接</button></div>):<p>暂无匹配会话</p>):<>
-     <p>请核对摘录并移除敏感内容。确认后，接手方的新会话会把这些内容发送给所配置的模型。</p>
+     <p>请核对摘录并移除敏感内容。确认后将以本机命令行参数传入摘录并打开目标终端，客户端会发送给所配置的模型。</p>
      {(["goal","progress","next_step"] as const).map((field,i)=><label key={field}>{["任务目标","进度摘录 · 未验证","接下来要做什么"][i]}
        <textarea placeholder={i===1?"未提取到公开回复。请补充进度，或由接手方重新核实。":""} rows={i===1?6:3} maxLength={[500,1800,800][i]} value={draft[field]} onChange={e=>edit({...draft,[field]:e.target.value})}/></label>)}
      <div className="row"><button onClick={()=>edit(null)}>返回</button>交给
        <select aria-label="接手方" value={target} onChange={e=>to(e.target.value)}>{agents.filter(a=>a!==source).map(a=><option key={a} value={a}>{label(a)}</option>)}</select>
-       <button className="send" disabled={busy||!draft.goal.trim()||!draft.next_step.trim()||queue[target]?.state==="pending"} onClick={()=>request("/bridge",{...draft,target})}>确认交接</button></div>
+       <button className="send" disabled={busy||!draft.goal.trim()||!draft.next_step.trim()||["pending","started"].includes(queue[target]?.state??"")} onClick={()=>request("/bridge?launch=true",{...draft,target})}>交接并启动 {label(target)}</button></div>
    </>}
    {Object.values(queue).map(d=>d&&d.state!=="cancelled"&&<div className="session" key={d.id}>
      <small>{label(d.source)} → {label(d.target)}</small><strong>{d.goal.slice(0,70)}</strong>
-     {d.state==="pending"?<>待领取 · 在该项目新建会话，输入“继续”<button onClick={async()=>{try{await navigator.clipboard.writeText("请在 PowerShell 执行以下本机交接命令，核对工作区和验证证据后继续任务。若返回 null 请停止并告知我。"+String.fromCharCode(10)+commands[d.target]);mark(d.id)}catch{warn("复制失败，请检查剪贴板权限")}}}>{copied===d.id?"已复制，请粘贴给接手方":"复制当前会话领取指令"}</button><button disabled={busy} onClick={()=>request("/cancel?target="+encodeURIComponent(d.target)+"&ident="+d.id,{})}>取消交接</button></>:<time>启动钩子已读取 · 执行待确认</time>}</div>)}
+     {["pending","failed","launch_error"].includes(d.state)?<>
+       {d.state==="failed"&&<span className="warn">进程异常退出 · {d.exit_code}，重试前请检查已执行的工作</span>}
+       {d.state==="launch_error"&&<span className="warn">{d.error}</span>}
+       <button className="send" disabled={busy} onClick={()=>request("/start?target="+encodeURIComponent(d.target)+"&ident="+d.id,{})}>立即用 {label(d.target)} 接手</button>
+       <button disabled={busy} onClick={()=>request("/cancel?target="+encodeURIComponent(d.target)+"&ident="+d.id,{})}>取消交接</button>
+     </>:<time>{d.state==="started"?"已启动 · PID "+d.pid:d.state==="exited"?"进程已退出 · 任务结果请查看客户端":"启动钩子已读取 · 执行待确认"}</time>}</div>)}
  </section>
 }
