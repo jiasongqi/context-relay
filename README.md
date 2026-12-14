@@ -87,9 +87,15 @@ Review and trust project hooks in each client. Keep machine-specific configurati
 
     D:/path/to/context-relay/.venv/Scripts/python.exe D:/path/to/context-relay/main.py receive --repo . --agent "Claude Code"
 
-The latest delivery per target remains in local SQLite including cancelled and read records. Use on a trusted machine. Excerpts sent to an agent may reach its model provider. Local index formats and hook support vary by version.
+Deliveries remain in local SQLite including cancelled and read records. Use on a trusted machine. Excerpts sent to an agent may reach its model provider. Local index formats and hook support vary by version.
 Background Codex uses --no-daemon --disable hooks and defaults to gpt-6.1-terra. Other catalog entries may depend on account access. All optional hooks, including previously trusted ones, are inactive in that session. Normal Codex starts retain the usual hook review and pickup behavior.
 
 ## Conversation workspace
 
-Open /workspace?agent=Codex to see the latest handoff for that target. The workspace keeps up to 80 events per delivery in the local ledger. A follow-up starts a fresh process with the handoff and up to six recent user/reply excerpts, not the full native session. New handoffs replace the previous record for that target. Codex shows public response events and coarse tool status. Other clients return text at exit. Stop interrupts the client process only, without reverting edits. Check the checkout before retrying an interrupted job. Previously opened external windows are not controlled by this service.
+Open /workspace?agent=Codex to see the latest handoff per client. An incoming handoff archives the previous destination record in the local SQLite database. The history view lists the newest 100 archived deliveries for the selected checkout. The archive is local and has no automatic expiry. Each record retains up to 80 events.
+
+For new turns the service captures native session identifiers from Codex, Claude Code and Antigravity. A follow-up uses the matching resume command with just the new instruction and refreshed Git status. Select 新会话 to discard the identifier and use the reviewed task plus up to six recent messages instead. Older records without an identifier start this way too. Native resumption reduces prompt duplication but does not guarantee lower billed usage.
+
+Use 转交其他 Agent in a finished session to review the excerpt and next step, then confirm. The destination gets its own session with the same task ID. Sender session identifiers are never forwarded. Candidate lessons are keyword-selected public reply lines, not verified facts. Review before sharing. Commands show a short tool label and exit code. File events show basenames. Token fields come from the client and may overlap. Stop interrupts the client process only and does not revert edits.
+
+Claude Code must have an enabled subscription or another supported login. When a provider returns a policy error, resolve the account issue first. Never paste credentials into the task or commit them to Git.

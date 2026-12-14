@@ -52,10 +52,11 @@ def test_start_once(tmp_path,monkeypatch,agent):
         stub = """import pathlib,sys,json
 prompt=sys.argv[1] if len(sys.argv)>1 else sys.stdin.buffer.read().decode("utf8")
 pathlib.Path("received").write_text(prompt,encoding="utf8")
-print(json.dumps(dict(type="item.completed",item=dict(type="agent_message",text="hello"))))
-print(json.dumps(dict(type="turn.completed")))
+print(json.dumps(dict(result="hello",session_id="fake-session",type="item.completed",item=dict(type="agent_message",text="hello"))))
 """
-        return popen([sys.executable,"-c",stub]+([args[-1]] if agent=="Antigravity" else []),**kw)
+        if agent=="Codex":
+            stub+='\nprint(json.dumps(dict(type="turn.completed")))'
+        return popen([sys.executable,"-c",stub]+([args[2]] if agent=="Antigravity" else []),**kw)
     monkeypatch.setattr(subprocess,"Popen",spawn)
     monkeypatch.setattr(launcher,"executable",lambda _:None)
     auto=agent!="Codex"
@@ -93,3 +94,32 @@ def test_git_summary(tmp_path):
     assert "变更 1 项" in result
     assert "origin/demo · "+ledger.git("rev-parse","--short","HEAD") in result
     assert "origin/unknown · 本地无匹配" in result
+
+def test_archive_and_forward(tmp_path,monkeypatch):
+    from workbench import lessons
+    monkeypatch.setenv("USERPROFILE",str(tmp_path))
+    monkeypatch.setenv("HOME",str(tmp_path))
+    subprocess.run(["git","init",str(tmp_path)],check=True)
+    ledger=Ledger(tmp_path)
+    def seed(source,target,goal):
+        return handoff.inbox(ledger,target,send=handoff.Transfer(source=source,target=target,
+            goal=goal,sid="a"*24,progress="one",next_step="two",updated="1"),take=False)
+    a=seed("Antigravity","Codex","first task")
+    handoff.inbox(ledger,"Codex",take=True)
+    a2=seed("Antigravity","Codex","second task")
+    b=seed("Codex","Claude Code","old destination")
+    handoff.inbox(ledger,"Claude Code",take=True)
+    monkeypatch.setattr(launcher,"launch",lambda *_: (_ for _ in ()).throw(RuntimeError("offline")))
+    handoff.inbox(ledger,"Codex",start=a2["id"])
+    client=TestClient(dashboard(ledger,8741,tmp_path),base_url="http://localhost:8741")
+    headers={"Origin":"http://localhost:8741","X-Relay":client.get("/room").json()["token"]}
+    def forward(ident):
+        return client.post("/forward",params=dict(source="Codex",target="Claude Code",ident=ident),
+            headers=headers,json=dict(progress="reviewed",next_step="check"))
+    assert forward(a["id"]).status_code==409
+    result=forward(a2["id"]).json()
+    assert result["task_id"]==a2["id"] and result["previous"]==a2["id"]
+    assert result["progress"]=="reviewed" and "native" not in result
+    assert {x["id"] for x in client.get("/archive").json()}=={a["id"],b["id"]}
+    assert client.get("/archive?ident="+a["id"]).json()[0]["goal"]=="first task"
+    assert lessons({"events":[dict(kind="reply",text="需要复核旧接口的返回格式。"),dict(kind="step",text="这条失败日志不能带入经验")]})==["需要复核旧接口的返回格式。"]

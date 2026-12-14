@@ -1,5 +1,6 @@
 import json
 import secrets
+import re
 import launcher
 import workbench
 import subprocess
@@ -27,11 +28,13 @@ class Transfer(BaseModel):
     next_step: str = Field(min_length=1, max_length=800)
 
 
-def inbox(ledger, target, *, send=None, take=False, cancel=None, start=None, ended=None, update=None, message=None, model=None):
+def inbox(ledger, target, *, send=None, take=False, cancel=None, start=None, ended=None, update=None, message=None, model=None, parent=None, reset=False):
     identity = (key(ledger.root), target)
     with closing(ledger.connect()) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS deliveries (
             checkout TEXT, target TEXT, body TEXT, PRIMARY KEY(checkout,target))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS archives (
+            checkout TEXT, id TEXT, body TEXT, PRIMARY KEY(checkout,id))""")
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT body FROM deliveries WHERE checkout=? AND target=?",identity).fetchone()
         current = json.loads(row[0]) if row else None
@@ -42,20 +45,35 @@ def inbox(ledger, target, *, send=None, take=False, cancel=None, start=None, end
         if send:
             if pending or (current and current["state"]=="started") or send.target != target or send.source == target:
                 raise ValueError("Invalid or occupied destination")
+            if current:
+                db.execute("INSERT OR REPLACE INTO archives VALUES (?,?,?)",
+                           (identity[0],current["id"],json.dumps(current)))
             current = dict(send.model_dump(), state="pending", id=secrets.token_hex(8),
                            queued=datetime.now(timezone.utc).isoformat(),
                            branch=ledger.git("branch","--show-current") or "HEAD")
+            current["task_id"]=parent.get("task_id",parent["id"]) if parent else current["id"]
+            if parent:
+                current["previous"]=parent["id"]
         elif update:
             ident,pid,kind,text=update
             if not current or current["id"]!=ident or current.get("pid")!=pid:
                 return
-            workbench.event(current,kind,text)
+            if kind=="native" and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{5,100}",text):
+                current["native"]=text
+            elif kind=="usage":
+                usage=json.loads(text)
+                if isinstance(usage,dict):
+                    current["usage"]={k:v for k,v in usage.items() if type(v) is int and "token" in k.lower()}
+            elif kind!="native":
+                workbench.event(current,kind,text)
             if kind=="error":
                 current["error"]=text
         elif ended:
             ident, pid, code, stopped = ended
             if not current or current["id"] != ident or current.get("pid") != pid:
                 return None
+            current["lessons"]=workbench.lessons(current)
+            current["finished"]=datetime.now(timezone.utc).isoformat()
             current.update(state="stopped" if stopped else "exited" if code == 0 else "failed", exit_code=code)
         elif start:
             if not current or start != current["id"] or current["state"] not in ("pending","failed","launch_error","interrupted","stopped","exited"):
@@ -75,6 +93,13 @@ def inbox(ledger, target, *, send=None, take=False, cancel=None, start=None, end
                 current["model"]=workbench.DEFAULT
             if model:
                 current["model"]=model
+            if reset:
+                current.pop("native",None)
+            current.pop("finished",None)
+            current["instruction"]=message or ""
+            current["resumed"]=bool(current.get("native"))
+            current.pop("usage",None)
+            current.pop("exit_code",None)
             if message:
                 workbench.event(current,"user",message)
             try:
@@ -105,8 +130,38 @@ def routes(app, root, agents, port):
     @app.get("/room")
     def room():
         from fastapi.responses import JSONResponse
+        deliveries={a:inbox(ledger,a) for a in agents}
+        for d in deliveries.values():
+            if d and "lessons" not in d:
+                d["lessons"]=workbench.lessons(d)
         return JSONResponse(dict(project=root.name, token=secret,models=workbench.models(),
-            deliveries={a:inbox(ledger,a) for a in agents}),headers={"Cache-Control":"no-store"})
+            deliveries=deliveries),headers={"Cache-Control":"no-store"})
+
+    @app.get("/archive")
+    def archive(ident: str=""):
+        from fastapi.responses import JSONResponse
+        inbox(ledger,"Codex")
+        with closing(ledger.connect()) as db:
+            rows=db.execute("SELECT body FROM archives WHERE checkout=? AND (?='' OR id=?) ORDER BY rowid DESC LIMIT 100",
+                            (key(root),ident,ident))
+            data=[json.loads(row[0]) for row in rows]
+        return JSONResponse(data if ident else [{k:d.get(k) for k in ("id","task_id","target","goal","queued")} for d in data],
+                            headers={"Cache-Control":"no-store"})
+
+    @app.post("/forward")
+    def forward(request: Request, source: Agent, target: Agent, ident: str, body: dict):
+        verify(request)
+        d=inbox(ledger,source)
+        if not d or d["id"]!=ident or d["state"] not in ("exited","stopped","failed","interrupted","launch_error"):
+            raise HTTPException(409,"来源任务已变化，请重新核对")
+        try:
+            note=Transfer(source=source,target=target,sid=d["sid"],updated=d["queued"],
+                          goal=clean(d["goal"]),progress=clean(body["progress"]),next_step=clean(body["next_step"]))
+            if not note.next_step.strip():
+                raise ValueError()
+            return inbox(ledger,target,send=note,start=True,parent=d)
+        except (KeyError,ValueError,TypeError,AttributeError):
+            raise HTTPException(409,"请检查内容长度和目标客户端是否空闲")
 
     @app.post("/stop")
     def stop(request:Request, target:Agent, ident:str):
@@ -154,7 +209,7 @@ def routes(app, root, agents, port):
             raise HTTPException(422,"请检查模型和消息长度")
         verify(request)
         try:
-            return inbox(ledger,target,start=ident,message=message.strip(),model=model)
+            return inbox(ledger,target,start=ident,message=message.strip(),model=model,reset=body.get("reset") is True)
         except ValueError:
             raise HTTPException(409,"任务已启动或状态已变化")
 
