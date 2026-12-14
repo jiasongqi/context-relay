@@ -18,6 +18,10 @@ def test_start_once(tmp_path,monkeypatch,agent):
     monkeypatch.setenv("USERPROFILE",str(tmp_path))
     monkeypatch.setenv("HOME",str(tmp_path))
     monkeypatch.setenv("TERM","dumb")
+    markers={"CODEX_WINDOWS_REGISTERED_CORE":"1","CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY":"desktop"}
+    for name,value in markers.items():
+        monkeypatch.setenv(name,value)
+    monkeypatch.setenv("CODEX_SANDBOX_NETWORK_DISABLED","1")
     subprocess.run(["git","init",str(tmp_path)],check=True)
     ledger=Ledger(tmp_path)
     source="Claude Code" if agent=="Codex" else "Codex"
@@ -35,6 +39,10 @@ def test_start_once(tmp_path,monkeypatch,agent):
         calls.append(args)
         assert kw["env"].get("TERM") == (None if agent == "Codex" else "dumb")
         assert os.environ["TERM"] == "dumb"
+        for name,value in markers.items():
+            assert os.environ[name] == value
+            assert kw["env"].get(name) == (None if agent=="Codex" else value)
+        assert kw["env"]["CODEX_SANDBOX_NETWORK_DISABLED"] == "1"
         assert not kw["shell"] and kw["cwd"]==tmp_path
         assert kw["creationflags"] == subprocess.CREATE_NO_WINDOW
         if agent == "Codex":

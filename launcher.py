@@ -1,4 +1,4 @@
-"""Start an background agent with a reviewed handoff, without invoking a shell."""
+"""Start a background agent with a reviewed handoff, without invoking a shell."""
 import os
 from pathlib import Path
 import shutil
@@ -35,7 +35,10 @@ def launch(ledger, item):
     if key(ledger.root) != key(ledger.git("rev-parse", "--show-toplevel")):
         raise RuntimeError("工作区已变化，请重新打开看板")
     env = os.environ.copy()
-    # The new Windows console does not inherit the parent terminal capabilities.
+    # A standalone CLI cannot use the registered desktop Core provisioning channel.
+    if agent == "Codex":
+        for marker in ("CODEX_WINDOWS_REGISTERED_CORE", "CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY"):
+            env.pop(marker, None)
     if agent == "Codex" and env.get("TERM", "").strip().lower() == "dumb":
         env.pop("TERM")
     for var in ("CODEX_THREAD_ID", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"):
