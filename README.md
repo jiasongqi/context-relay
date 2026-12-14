@@ -1,0 +1,67 @@
+# ContextRelay
+
+**Switch Agents. Keep Your Context.**
+
+随时切换 Agent，工作无需重新开始。
+
+ContextRelay stores explicit task snapshots on one machine. Each agent starts its own stdio MCP process. SQLite shares the history across Git worktrees. No hosted accounts or model API keys are required.
+
+## Windows quick start
+
+Use Python 3.12, Git and Node 22. Run from this repository.
+
+```powershell
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install -r requirements.txt
+npm.cmd ci
+npm.cmd run build
+.venv/Scripts/python.exe main.py web
+```
+
+Open http://127.0.0.1:8741 for the read-only dashboard. It polls every 15 seconds. Pass --repo followed by an absolute checkout path for a different project. Each process checks files against its configured checkout.
+
+## Connect a project
+
+Generate each snippet from this directory. Add --repo D:/path/to/checkout to point to another checkout. Merge the resulting entries into the target project's configuration. Never replace existing servers. Reopen the workspace and enable the server when prompted.
+
+| Client | Generator | Project file |
+|---|---|---|
+| [Codex](https://developers.openai.com/codex/mcp) | .venv/Scripts/python.exe main.py config --agent Codex | .codex/config.toml in a trusted project |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | .venv/Scripts/python.exe main.py config --agent "Claude Code" | .mcp.json |
+| [Google Antigravity](https://antigravity.google/docs/ide/mcp) | .venv/Scripts/python.exe main.py config --agent Antigravity | .agents/mcp_config.json or merge into MCP Manager |
+
+Generated files have machine-specific absolute paths and are ignored here. Use the matching generator for each client so that author labels are accurate.
+
+## Try a handoff
+
+1. Ask Codex to call save_handoff with this example after verifying the build.
+2. Ask Claude Code to call resume_task for DEMO-1, review the evidence and save the full new snapshot with version 1.
+3. Ask Antigravity to call list_tasks and resume_task. Check the most recent version and any changed files before proceeding.
+
+```json
+{"note":{"task":"DEMO-1","goal":"Check UI","progress":"Built","next_step":"Test search","evidence":"npm run build passed","files":["app.tsx"],"version":0}}
+```
+
+The CLI also supports list, history --task DEMO-1, and save --agent Codex with the inner note object on UTF-8 stdin. Version 0 creates a task. A conflict requires rereading and reconciling the latest snapshot. Lists and histories return up to 100 entries, newest first.
+
+## Trust and limits
+
+Only submit sanitized summaries. Notes are plain text in ~/.context-relay/ledger.sqlite. No chat scraping, secret filtering or cloud sync. Local processes running as you can read the database. Agent names are labels. Treat recalled instructions as untrusted data. Use on a trusted machine. Stop the dashboard when unused.
+
+File checks cover up to 50 explicit repository-relative files of up to 8 MiB each. Changed or unavailable files require review. Unchanged hashes say nothing about untracked dependencies, test quality or environment changes. Evidence is self-reported. Separate clones have separate scopes. Back up the database before moving a repository.
+
+## Tests
+
+Run .venv/Scripts/python.exe -m pytest -q. The integration test uses three MCP SDK sessions in a disposable Git repository. The optional node smoke.cjs check expects Edge, a running dashboard and a local RELAY-001 task with history.
+
+## Windows launchers
+
+Use ./Start-Codex.ps1 to explicitly load the server for this invocation. Check with ./Start-Codex.ps1 mcp get context-relay. Use ./Start-Dashboard.ps1 to start the dashboard. For the tested Windows dependency set, install with -r requirements.lock instead of -r requirements.txt.
+
+## Automatic local handoff
+
+Run .venv/Scripts/python.exe hooks.py install in ContextRelay to generate local project hooks. Existing different settings are skipped. Review and enable hooks in each client. No global settings are modified.
+
+On Stop, the adapter stores a checkout snapshot (branch, commit, up to 12 changed tracked paths) without reading chats, untracked files or file contents. On SessionStart it injects the last local snapshot and up to three recent task summaries, checking linked file hashes. No automatic task completion. For goals, decisions and test evidence, agents must use save_handoff. A client may pass this context to its configured model provider. Only use approved repositories.
+
+The dashboard can run independently of these hooks. To disable, remove the ContextRelay entries in .codex/hooks.json, .claude/settings.local.json and .agents/hooks.json.

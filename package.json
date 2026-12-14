@@ -1,0 +1,1 @@
+{"name":"context-relay","private":true,"version":"0.1.0","scripts":{"build":"tsc --noEmit && esbuild app.tsx --bundle --minify --outfile=public/app.js"},"dependencies":{"react":"^19","react-dom":"^19"},"devDependencies":{"@types/react":"^19","@types/react-dom":"^19","typescript":"^5","esbuild":"^0.25","playwright-core":"^1.50"}}

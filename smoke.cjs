@@ -1,0 +1,18 @@
+const {chromium}=require('playwright-core');
+(async()=>{
+ const browser=await chromium.launch({channel:"msedge",headless:true});
+ try{
+ const page=await browser.newPage();
+ await page.goto("http://127.0.0.1:8741");
+ await page.getByText("RELAY-001",{exact:true}).waitFor({timeout:7000});
+ await page.locator("summary").first().click();
+ await page.locator("details[open]").waitFor();
+ await page.getByRole("textbox").fill("___missing");
+ await page.getByText("没有匹配的任务").waitFor();
+ await page.getByRole("textbox").fill("");
+ await page.setViewportSize({width:390,height:800});
+ await page.getByText("刷新").click();
+ if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error("overflow");
+ console.log("Dashboard history, search, mobile layout and refresh passed");
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})
